@@ -76,7 +76,9 @@ function MapDashboard() {
 
     // User location and routing
     const [userLocation, setUserLocation] = useState(null);
+    const [detectedLocation, setDetectedLocation] = useState(null);
     const [routeTo, setRouteTo] = useState(null);
+    const [showLocationPicker, setShowLocationPicker] = useState(false);
 
     // Real-time API data
     const [realTimeDisasters, setRealTimeDisasters] = useState([]);
@@ -89,6 +91,17 @@ function MapDashboard() {
     const [weatherData, setWeatherData] = useState(null);
     const [showProximityRadius, setShowProximityRadius] = useState(true);
     const autoRefreshRef = useRef(null);
+
+    // ===== LOCATION PRESETS =====
+    const locationPresets = {
+        'Ahmedabad, Gujarat': [23.0225, 72.5714],
+        'Surat, Gujarat': [21.1702, 72.8311],
+        'Vadodara, Gujarat': [22.3072, 73.1812],
+        'Rajkot, Gujarat': [22.3039, 70.8022],
+        'Jamnagar, Gujarat': [22.4607, 70.0641],
+        'Gandhinagar, Gujarat': [23.2156, 72.6369],
+        'Bhavnagar, Gujarat': [21.7645, 72.1519],
+    };
 
     // ===== DATA FETCHING =====
 
@@ -142,18 +155,36 @@ function MapDashboard() {
         if (navigator.geolocation) {
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
-                    const loc = [pos.coords.latitude, pos.coords.longitude];
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    const loc = [lat, lng];
+                    console.log('✅ User location detected:', lat.toFixed(4), lng.toFixed(4));
+                    setDetectedLocation(loc);
                     setUserLocation(loc);
                     // Fetch weather for this location
-                    intelligenceAPI.getWeather(loc[0], loc[1])
+                    intelligenceAPI.getWeather(lat, lng)
                         .then(res => setWeatherData(res.data))
-                        .catch(() => {});
+                        .catch(err => console.warn('Weather fetch failed:', err));
                 },
-                () => {
-                    // Fallback to India center if location unavailable
-                    setUserLocation([20.5937, 78.9629]);
+                (error) => {
+                    // Fallback to Ahmedabad, Gujarat if location unavailable
+                    console.warn('❌ Geolocation error:', error.message);
+                    console.log('Using fallback location: Ahmedabad, Gujarat');
+                    const fallback = [23.0225, 72.5714];
+                    setDetectedLocation(fallback);
+                    setUserLocation(fallback);
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
                 }
             );
+        } else {
+            console.warn('Geolocation not supported by browser');
+            const fallback = [23.0225, 72.5714];
+            setDetectedLocation(fallback);
+            setUserLocation(fallback);
         }
 
         // Listen for real-time disaster updates via Socket.io
@@ -188,6 +219,19 @@ function MapDashboard() {
         setRouteTo([parseFloat(lat), parseFloat(lng)]);
     };
 
+    const handleLocationChange = (cityName) => {
+        const loc = locationPresets[cityName];
+        if (loc) {
+            setUserLocation(loc);
+            setShowLocationPicker(false);
+            console.log('✅ Location changed to:', cityName, loc);
+            // Fetch weather for new location
+            intelligenceAPI.getWeather(loc[0], loc[1])
+                .then(res => setWeatherData(res.data))
+                .catch(err => console.warn('Weather fetch failed:', err));
+        }
+    };
+
     // ===== FILTERING =====
 
     const combined = [...disasters, ...(showRealTime ? realTimeDisasters : [])];
@@ -211,6 +255,33 @@ function MapDashboard() {
                     <span className="map-stat responding">{stats.responding} Responding</span>
                     <span className="map-stat total">{stats.total} Active</span>
                 </div>
+            </div>
+
+            {/* ===== LOCATION SELECTOR ===== */}
+            <div className="location-selector">
+                <button 
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => setShowLocationPicker(!showLocationPicker)}
+                >
+                    📍 {userLocation ? `Location: ${userLocation[0].toFixed(3)}, ${userLocation[1].toFixed(3)}` : 'Select Location'}
+                </button>
+                
+                {showLocationPicker && (
+                    <div className="location-dropdown">
+                        <p style={{fontSize: '12px', color: '#666', margin: '5px 0'}}>
+                            Select your actual location:
+                        </p>
+                        {Object.keys(locationPresets).map(city => (
+                            <button
+                                key={city}
+                                className="location-option"
+                                onClick={() => handleLocationChange(city)}
+                            >
+                                📍 {city}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* ===== REAL-TIME CONTROLS ===== */}
